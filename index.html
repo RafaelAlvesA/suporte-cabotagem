@@ -489,7 +489,7 @@ h1{font-size:19px;margin:0 0 2px;font-weight:600;letter-spacing:-.2px}
   <div class="card"><h3>Tickets em aberto por dia <span style="text-transform:none;letter-spacing:0">· fonte
     <select id="snapFonte" style="padding:3px 6px;font-size:12px"><option value="hist" selected>histórico consolidado</option><option value="glpi">recalculado agora (com filtros)</option></select>
     · período
-    <select id="snapPer" style="padding:3px 6px;font-size:12px"><option value="7">última semana</option><option value="30" selected>últimos 30 dias</option><option value="90">últimos 90 dias</option><option value="9999">tudo</option></select></span></h3>
+    <select id="snapPer" style="padding:3px 6px;font-size:12px"><option value="7">última semana</option><option value="30" selected>últimos 30 dias</option><option value="90">últimos 90 dias</option><option value="glpi">desde o início do GLPI</option><option value="9999">tudo</option></select></span></h3>
     <div class="wrap" style="height:340px"><canvas id="cSnap"></canvas></div></div>
   <div class="grid">
     <div class="card"><h3 id="tit2">Entradas e saídas por dia</h3><div class="wrap"><canvas id="cSnapNs"></canvas></div></div>
@@ -686,7 +686,7 @@ const rotulos={id:'rotulos',afterDatasetsDraw(c,args,opts){
  const escreve=(txt,x,y,cor)=>{ctx.save();ctx.font='600 10px -apple-system,Segoe UI,sans-serif';
   ctx.fillStyle=cor;ctx.textAlign='center';ctx.textBaseline='bottom';
   ctx.strokeStyle='rgba(10,23,41,.85)';ctx.lineWidth=3;ctx.strokeText(txt,x,y);ctx.fillText(txt,x,y);ctx.restore();};
- c.data.datasets.forEach((ds,i)=>{const m=c.getDatasetMeta(i); if(m.hidden)return;
+ c.data.datasets.forEach((ds,i)=>{const m=c.getDatasetMeta(i); if(m.hidden||ds.semRotulo)return;
   if(opts.somenteLinhas&&(ds.type||c.config.type)!=='line')return;
   const passo=Math.ceil(m.data.length/45);
   m.data.forEach((pt,j)=>{ if(j%passo)return; const v=ds.data[j]; if(v==null)return;
@@ -1163,9 +1163,11 @@ function viraMulti(sel,estado,chave,aoMudar){
  cx._pinta=pinta; pinta(); return cx;}
 const repintaMultis=()=>document.querySelectorAll('.msF').forEach(c=>{if(c._pinta)c._pinta();});
 const F={fSit:'',fTec:'',fSolic:'',fInst:'',fNivel:'',fPrio:'',fCausa:'',fTema:'',fModulo:'',fSla:'',fHmin:'',fHmax:'',fBusca:''};let stSel=new Set();
-const stOpts=uniq('status');
+/* calculado na hora: no site os dados chegam do banco depois da carga da página */
+let stOpts=uniq('status');
 function montaFiltros(host){
   host.innerHTML=document.getElementById('filtrosHTML').innerHTML;
+  stOpts=uniq('status');
   const painel=host.querySelector('.ms-panel'),btn=host.querySelector('.msBtn');
   painel.innerHTML=stOpts.map(s=>`<label><input type="checkbox" value="${s}">${s} <span style="color:var(--mut)">(${DATA.filter(d=>d.status===s).length})</span></label>`).join('')
     +'<div class="ms-acts"><button type="button" class="msAll">Todos</button><button type="button" class="msNone">Nenhum</button></div>';
@@ -1783,7 +1785,9 @@ function mesclarHist(novos){
  SNAP.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);
  return {add:add,compl:compl};}
 function renderSnap(){
- const n=+document.getElementById('snapPer').value;
+ const perV=document.getElementById('snapPer').value;
+ /* "desde o início do GLPI": conta os dias a partir do marco fixo Início do GLPI */
+ const n=perV==='glpi'?(()=>{const m=MARCOS_FIXOS.find(x=>/in[ií]cio do glpi/i.test(x.rot));const h=new Date(REF);h.setHours(0,0,0,0);return m?Math.round((h-new Date(m.d+'T00:00:00'))/864e5)+1:9999;})():+perV;
  const fonte=document.getElementById('snapFonte').value;
  const base=fonte==='glpi'?serieGLPI():SNAP;
  const glpiView=fonte==='glpi';
@@ -1815,6 +1819,11 @@ function renderSnap(){
     ser de um dia sem export, e cortar a linha passa impressao errada de queda */
  if(temNs){ds1.push({label:'nstech',data:sc.map(x=>x.ns??null),borderColor:'#ff9f1c',pointRadius:2,tension:.3,borderWidth:2,spanGaps:true});
   ds1.push({label:'Maersk',data:sc.map(x=>x.mk??null),borderColor:'#21b573',pointRadius:2,tension:.3,borderWidth:2,spanGaps:true});}
+ /* tendência linear dos chamados em aberto no período */
+ {const pts=sc.map((x,i)=>[i,x.vazio?null:x.t]).filter(p=>p[1]!=null);
+  if(pts.length>=2){const n=pts.length,mx=pts.reduce((a,p)=>a+p[0],0)/n,my=pts.reduce((a,p)=>a+p[1],0)/n;
+   const b1=pts.reduce((a,p)=>a+(p[0]-mx)*(p[1]-my),0)/(pts.reduce((a,p)=>a+(p[0]-mx)**2,0)||1),b0=my-b1*mx;
+   ds1.push({label:'Tendência (em aberto)',data:sc.map((_,i)=>Math.round((b0+b1*i)*10)/10),borderColor:'#a78bfa',borderDash:[6,4],borderWidth:2,pointRadius:0,fill:false,tension:0,semRotulo:true});}}
  const mk8=marcosPara(sc.map(x=>x.d),false);
  /* marcos fixos da história do suporte */
  MARCOS_FIXOS.forEach(m=>{const i=sc.map(x=>x.d).indexOf(m.d); if(i>=0)mk8.push({i:i,cor:m.cor,nivel:m.nivel||0,desloc:0,rot:m.rot});});
